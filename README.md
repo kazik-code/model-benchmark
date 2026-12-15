@@ -2,16 +2,31 @@
 
 > **Work in Progress**
 
-A simple pure-Python tool (standard library only) for automatically benchmarking and comparing local LLM models running via **LM Studio** on macOS (Apple M4, 16 GB RAM).
+Simple Python tool to compare local LLMs on my own use cases (running via **LM Studio** on Apple M4, 16 GB RAM).
 
-## Project Goal
+## How It Works
 
-- Fair 1:1 comparison of small local models on real-world **C++20** tasks (RAII, compiler errors, API design) and **embedded** tasks (extracting registers from datasheets and bare-metal C for STM32L4).
-- Testing two variants of each scenario: an abstract goal (`goal.md`) and a precise engineering specification (`spec.md`).
-- Measuring speed (`TTFT`, `tok/s`, `<think>` token overhead) alongside blind quality evaluation (`blind/` with hidden `rubric.md`).
+Each test case lives in its own isolated **sandbox** — a frozen mini-project or datasheet excerpt with a realistic task based on problems I actually run into as an electronics engineering student: finding a bug, suggesting a design, or writing bare-metal code.
+
+Every sandbox comes with **two prompt styles** so I can measure how much output quality changes with prompt precision:
+- **Abstract (`goal`)** — *"here's the code/docs, solve this problem"*
+- **Engineering (`spec`)** — *"do exactly X, Y, Z and just write the code"*
+
+```mermaid
+flowchart TD
+    A["Pick a local model"] --> B["Pick a sandbox (C++ code or embedded docs)"]
+    B --> C{"Prompt style"}
+    C -->|"Abstract (goal)"| D["Local LLM solves the task via LM Studio"]
+    C -->|"Engineering (spec)"| D
+    D --> R["Save answers & metrics to results/"]
+    R --> E["Speed metrics (TTFT, tok/s, thinking overhead)"]
+    R --> F["Blind review (correctness & quality)"]
+    E --> G["Compare models 1:1"]
+    F --> G
+```
 
 ## Usage
 
 ```bash
-python3 source/main.py --auto-load
+./model-benchmark
 ```

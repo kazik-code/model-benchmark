@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """LM Studio HTTP + `lms` CLI client and reasoning/stream parser."""
 
 from __future__ import annotations
@@ -205,7 +204,7 @@ class LMStudioClient:
                 status=status,
                 error=str(exc),
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - isolate per-task failures so benchmark continues
             total_s = time.monotonic() - t_start
             return RunResult(
                 model=cfg.name,

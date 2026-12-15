@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Data models and model configuration loader for llm-bench."""
 
 from __future__ import annotations

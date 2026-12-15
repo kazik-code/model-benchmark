@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Result writers: summary.csv, raw/ outputs, and blind/ evaluation packs."""
 
 from __future__ import annotations
