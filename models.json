@@ -1,0 +1,65 @@
+{
+  "defaults": {
+    "base_url": "http://127.0.0.1:1234/v1",
+    "ctx": 16384,
+    "timeout_s": 180,
+    "max_tokens": 3072,
+    "temperature": 0.2
+  },
+  "models": [
+    {
+      "name": "mellum2.1-12b-thinking",
+      "model_id": "mellum2.1-12b-a2.5b-thinking",
+      "ctx": 16384,
+      "thinking": true,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": true
+    },
+    {
+      "name": "bonsai-27b-mlx",
+      "model_id": "bonsai-27b-mlx",
+      "ctx": 16384,
+      "thinking": true,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": true
+    },
+    {
+      "name": "ternary-bonsai-2-27b-mlx",
+      "model_id": "ternary-bonsai-2-27b-mlx",
+      "ctx": 8192,
+      "thinking": true,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": true
+    },
+    {
+      "name": "mellum2.1-12b-instruct",
+      "model_id": "TODO-verify-with-lms-ls",
+      "ctx": 16384,
+      "thinking": false,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": false
+    },
+    {
+      "name": "qwen3.5-9b-mlx-4bit",
+      "model_id": "lmstudio-community/Qwen3.5-9B-MLX-4bit",
+      "ctx": 16384,
+      "thinking": true,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": false
+    },
+    {
+      "name": "gemma-4-e4b-mlx-4bit",
+      "model_id": "lmstudio-community/gemma-4-E4B-it-MLX-4bit",
+      "ctx": 16384,
+      "thinking": false,
+      "timeout_s": 180,
+      "max_tokens": 3072,
+      "enabled": false
+    }
+  ]
+}

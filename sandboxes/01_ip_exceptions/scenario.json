@@ -1,0 +1,10 @@
+{
+  "language": "pl",
+  "category": "cpp-exceptions",
+  "source": "image_processing@1907121",
+  "context_files": [
+    "source/main.cpp",
+    "include/JN/Filter.hpp",
+    "include/JN/PointFilters.hpp"
+  ]
+}
