@@ -1,234 +1,199 @@
 #!/usr/bin/env python3
 """Minimal local LLM benchmark runner for LM Studio (interactive CLI)."""
 
-from __future__ import annotations
-
-import subprocess
+import math
 import sys
 import time
 from datetime import datetime
-from pathlib import Path
 
+from config import CTX, RESULTS_DIR, SANDBOXES_DIR, TIMEOUT_S
 from lmstudio import LMStudioClient
-from models import ModelConfig, RunResult, load_models
 from reporting import generate_blind_pack, save_raw, write_summary_csv
-from sandboxes import SandboxTask, load_sandboxes
-
-MODELS_PATH = Path("models.json")
-SANDBOXES_PATH = Path("sandboxes")
-RESULTS_PATH = Path("results")
+from sandboxes import load_sandboxes
 
 MENU_OPTIONS = [
-    ("1", "Select model / sandbox", "Pick a model, prompt variant, and sandbox (or all), then load via `lms` and run."),
-    ("2", "Currently loaded model", "Run selected or all sandboxes against the model already loaded in LM Studio without calling `lms load`."),
-    ("3", "Validate config (dry-run)", "Checks `models.json`, `sandboxes/` files, and context budget without connecting to LM Studio."),
-    ("4", "List models & sandboxes", "Displays configured models (with tested status) and available test sandboxes."),
+    ("1", "Select model / sandbox", "Pick an available LM Studio model, variant, and sandbox (or all), load via `lms`, and run."),
+    ("2", "List models & sandboxes", "Shows available/loaded LM Studio models (with tested status) and sandboxes."),
     ("m", "Show more", "Clears the terminal and displays all options with descriptions."),
     ("q", "Quit", "Exits the program."),
 ]
 
 
-def clear_terminal() -> None:
-    subprocess.run(["clear"], check=False)
-
-
-def print_menu(full: bool = False) -> None:
-    clear_terminal()
-    print("=== llm-bench (LM Studio Benchmark) ===\n")
+def print_menu(full=False):
+    print("\033[2J\033[H", end="", flush=True)
+    print(f"=== llm-bench (LM Studio Benchmark, ctx={CTX}) ===\n")
     print("Available options:")
     for key, title, desc in MENU_OPTIONS:
-        if full:
-            print(f"  [{key}] {title}\n      {desc}")
-        else:
-            print(f"  [{key}] {title}")
+        print(f"  [{key}] {title}\n      {desc}" if full else f"  [{key}] {title}")
     print()
 
 
-def _prompt(text: str) -> str:
+def _prompt(text):
     try:
         return input(text).strip()
     except EOFError:
         return "q"
 
 
-def _pause() -> None:
+def _pause():
     _prompt("\nPress Enter to continue...")
 
 
-def _tested_models() -> set[str]:
-    if not RESULTS_PATH.is_dir():
+def _tested_models():
+    if not RESULTS_DIR.is_dir():
         return set()
-    return {p.parent.name for p in RESULTS_PATH.glob("*/raw/*/*.md")}
+    return {p.parent.parent.parent.name for p in RESULTS_DIR.glob("*/*/raw/*.md")}
 
 
-def _pick_model(all_models: list[ModelConfig]) -> ModelConfig | None:
-    tested = _tested_models()
-    print("\nAvailable models:")
-    for idx, m in enumerate(all_models, start=1):
-        flag = "enabled" if m.enabled else "disabled"
-        tested_tag = " [TESTED]" if m.name in tested else ""
-        print(f"  [{idx}] {m.name} ({m.model_id}, ctx={m.ctx}, {flag}){tested_tag}")
+def _pick(heading, labels, allow_all=False):
+    print(f"\n{heading}:")
+    if allow_all:
+        print("  [0] All")
+    for idx, label in enumerate(labels, start=1):
+        print(f"  [{idx}] {label}")
+    lo = 0 if allow_all else 1
     while True:
-        choice = _prompt(f"Select model number [1-{len(all_models)}] (or 'm' = menu): ")
-        if choice.lower() == "m":
+        raw = _prompt(f"Select [{lo}-{len(labels)}] (or 'm' = menu): ").lower()
+        if raw == "m":
             return None
-        if choice.isdigit() and 1 <= int(choice) <= len(all_models):
-            return all_models[int(choice) - 1]
+        if raw.isdigit() and lo <= int(raw) <= len(labels):
+            return int(raw)
         print("Invalid selection.")
 
 
-def _pick_sandbox_name(tasks: list[SandboxTask]) -> str | None:
-    names = sorted({t.sandbox for t in tasks})
-    print("\nAvailable sandboxes:")
-    print("  [0] All sandboxes")
-    for idx, name in enumerate(names, start=1):
-        print(f"  [{idx}] {name}")
+def _model_labels(models, loaded, tested):
+    out = []
+    for mid in models:
+        tags = [t for cond, t in ((mid in loaded, "LOADED"), (mid in tested, "TESTED")) if cond]
+        out.append(f"{mid} [{' | '.join(tags)}]" if tags else mid)
+    return out
+
+
+def _pick_timeout_s():
+    default_min = TIMEOUT_S / 60.0
     while True:
-        choice = _prompt(f"Select sandbox number [0-{len(names)}] (or 'm' = menu): ")
-        if choice.lower() == "m":
+        raw = _prompt(f"\nTimeout in minutes (> 0, Enter = {default_min:g} min, or 'm' = menu): ")
+        if raw.lower() == "m":
             return None
-        if choice.isdigit():
-            num = int(choice)
-            if num == 0:
-                return ""
-            if 1 <= num <= len(names):
-                return names[num - 1]
-        print("Invalid selection.")
+        if not raw:
+            return float(TIMEOUT_S)
+        try:
+            minutes = float(raw.replace(",", "."))
+        except ValueError:
+            print("Invalid number. Enter a positive number (e.g. 5 or 2.5).")
+            continue
+        if not math.isfinite(minutes) or minutes <= 0:
+            print("Timeout must be greater than 0.")
+            continue
+        return minutes * 60.0
 
 
-def _pick_variants() -> list[str] | None:
-    print("\nPrompt variant:")
-    print("  [1] all (goal + spec)")
-    print("  [2] goal")
-    print("  [3] spec")
-    mapping = {"1": ["goal", "spec"], "2": ["goal"], "3": ["spec"]}
-    while True:
-        choice = _prompt("Select variant [1-3] (or 'm' = menu): ")
-        if choice.lower() == "m":
-            return None
-        if choice in mapping:
-            return mapping[choice]
-        print("Invalid selection.")
+def _make_run_dir(model_id, variants):
+    variant_tag = variants[0] if len(variants) == 1 else "all"
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
+    safe_model = model_id.replace("/", "__")
+    return RESULTS_DIR / safe_model / f"{variant_tag}_{stamp}"
 
 
-def run_dry_run(base_url: str, all_models: list[ModelConfig], tasks: list[SandboxTask]) -> None:
-    client = LMStudioClient(base_url)
-    selected = [m for m in all_models if m.enabled]
-    disabled = [m.name for m in all_models if not m.enabled]
-    print(f"\nBase URL: {client.base_url}")
-    print(f"lms path: {client.lms_bin} (exists={Path(client.lms_bin).exists()})")
-    print(f"Selected models ({len(selected)}): {[m.name for m in selected]}")
-    if disabled:
-        print(f"Disabled models ({len(disabled)}): {disabled}")
-    print(f"Tasks ({len(tasks)}):")
-    for t in tasks:
-        print(
-            f"  - {t.sandbox} [{t.variant}] ({t.language}, {t.category}) "
-            f"est_in={t.prompt_tokens_est} tok, files={t.context_files}"
-        )
-        for m in selected:
-            out_budget = t.max_tokens if t.max_tokens is not None else m.max_tokens
-            if t.prompt_tokens_est + out_budget > m.ctx:
-                print(
-                    f"    WARNING: {m.name} ctx={m.ctx} < "
-                    f"est_in({t.prompt_tokens_est}) + max_tokens({out_budget})",
-                    file=sys.stderr,
-                )
-
-
-def run_benchmark(
-    base_url: str,
-    cfg: ModelConfig,
-    tasks: list[SandboxTask],
-    auto_load: bool,
-) -> None:
-    client = LMStudioClient(base_url)
-    run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    run_dir = RESULTS_PATH / run_stamp
+def run_benchmark(client, model_id, tasks, variants, timeout_s):
+    run_dir = _make_run_dir(model_id, variants)
     run_dir.mkdir(parents=True, exist_ok=True)
     csv_path = run_dir / "summary.csv"
-    seed = int(time.time())
 
-    results: list[RunResult] = []
-    print(f"\n=== Model: {cfg.name} ({cfg.model_id}, ctx={cfg.ctx}) ===")
-    if auto_load:
+    print(f"\n=== Model: {model_id} (ctx={CTX}, timeout={timeout_s:.0f}s) ===")
+    results = []
+    try:
         print("Loading model via lms...")
-        client.load_model(cfg)
-    print("Running warmup...")
-    client.warmup(cfg)
+        client.load_model(model_id)
+        print("Running warmup...")
+        client.warmup(model_id)
 
-    for task in tasks:
-        print(
-            f"-> {task.sandbox} [{task.variant}] (est_in={task.prompt_tokens_est} tok)... ",
-            end="",
-            flush=True,
-        )
-        res = client.ask(cfg, task)
-        results.append(res)
-        save_raw(run_dir, res)
-        write_summary_csv(csv_path, results)
-        print(
-            f"{res.status} | TTFT {res.ttft_s:.2f}s | total {res.total_s:.2f}s | "
-            f"{res.tok_s:.2f} tok/s | think={res.think_tokens} ans={res.answer_tokens}"
-        )
+        for task in tasks:
+            prefix = f"-> {task.sandbox} [{task.variant}] (~{task.prompt_tokens_est} tok) | "
+            res = client.ask(model_id, task, timeout_s=timeout_s, status_prefix=prefix)
+            results.append(res)
+            save_raw(run_dir, res)
+            write_summary_csv(csv_path, results)
+            print(f"\r{prefix}{res.status} | TTFT {res.ttft_s:.2f}s | total {res.total_s:.2f}s | {res.tok_s:.2f} tok/s | think={res.think_tokens} ans={res.answer_tokens}\033[K")
 
-    generate_blind_pack(run_dir, results, SANDBOXES_PATH, seed)
-    print(f"\nModel '{cfg.name}' tested! Results saved to: {run_dir}")
+        generate_blind_pack(run_dir, results, seed=int(time.time()))
+        print(f"\nModel '{model_id}' tested! Results saved to: {run_dir}")
+    except KeyboardInterrupt:
+        print("\nBenchmark interrupted by user.")
+        if results:
+            generate_blind_pack(run_dir, results, seed=int(time.time()))
+            print(f"Partial results saved to: {run_dir}")
+    except Exception as exc:
+        print(f"\nBenchmark failed: {exc}", file=sys.stderr)
+        if results:
+            generate_blind_pack(run_dir, results, seed=int(time.time()))
+            print(f"Partial results saved to: {run_dir}")
+    finally:
+        print("Unloading model from RAM...")
+        client.unload_all()
 
 
-def main() -> int:
+def _run_flow(client, model_id):
+    variant_map = {1: ["goal", "spec"], 2: ["goal"], 3: ["spec"]}
+    v_idx = _pick("Prompt variant", ["all (goal + spec)", "goal", "spec"])
+    if v_idx is None:
+        return
+    variants = variant_map[v_idx]
+    tasks = load_sandboxes(variants)
+    names = sorted({t.sandbox for t in tasks})
+    s_idx = _pick("Available sandboxes", names, allow_all=True)
+    if s_idx is None:
+        return
+    if s_idx > 0:
+        tasks = [t for t in tasks if t.sandbox == names[s_idx - 1]]
+    timeout_s = _pick_timeout_s()
+    if timeout_s is None:
+        return
+    run_benchmark(client, model_id, tasks, variants, timeout_s=timeout_s)
+    _pause()
+
+
+def main():
+    client = LMStudioClient()
     print_menu()
     while True:
-        choice = _prompt("Select option [1-4, m, q]: ").lower()
+        choice = _prompt("Select option [1-2, m, q]: ").lower()
         if choice == "q":
             return 0
         if choice == "m":
             print_menu(full=True)
             continue
-
-        if choice not in {"1", "2", "3", "4"}:
-            print("Unknown option. Enter 1-4, 'm' (show more), or 'q' (quit).")
+        if choice not in {"1", "2"}:
+            print("Unknown option. Enter 1-2, 'm' (show more), or 'q' (quit).")
             continue
 
-        base_url, all_models = load_models(MODELS_PATH)
+        try:
+            available, loaded = client.list_models()
+        except Exception as exc:
+            print(f"\nFailed to query LM Studio: {exc}", file=sys.stderr)
+            _pause()
+            print_menu()
+            continue
 
-        if choice in {"1", "2"}:
-            model = _pick_model(all_models)
-            if model is None:
-                print_menu()
-                continue
-            variants = _pick_variants()
-            if variants is None:
-                print_menu()
-                continue
-            tasks = load_sandboxes(SANDBOXES_PATH, variants)
-            sbox = _pick_sandbox_name(tasks)
-            if sbox is None:
-                print_menu()
-                continue
-            if sbox:
-                tasks = [t for t in tasks if t.sandbox == sbox]
-            run_benchmark(base_url, model, tasks, auto_load=(choice == "1"))
-            _pause()
-            print_menu()
-        elif choice == "3":
-            tasks = load_sandboxes(SANDBOXES_PATH, ["goal", "spec"])
-            run_dry_run(base_url, all_models, tasks)
-            _pause()
-            print_menu()
-        elif choice == "4":
-            tasks = load_sandboxes(SANDBOXES_PATH, ["goal", "spec"])
-            tested = _tested_models()
-            print("\nModels in models.json:")
-            for m in all_models:
-                status = "ENABLED" if m.enabled else "disabled"
-                tested_tag = " [TESTED]" if m.name in tested else ""
-                print(f"  - {m.name} ({m.model_id}, ctx={m.ctx}) [{status}]{tested_tag}")
+        tested = _tested_models()
+        if choice == "1":
+            if not available:
+                print("\nNo LLM models found in LM Studio.")
+                _pause()
+            else:
+                idx = _pick("Available LM Studio models", _model_labels(available, loaded, tested))
+                if idx is not None:
+                    _run_flow(client, available[idx - 1])
+        elif choice == "2":
+            print("\nAvailable LM Studio models:")
+            for label in _model_labels(available, loaded, tested):
+                print(f"  - {label}")
             print("\nSandboxes:")
-            for name in sorted({t.sandbox for t in tasks}):
-                print(f"  - {name}")
+            for p in sorted(d.name for d in SANDBOXES_DIR.iterdir() if d.is_dir()):
+                print(f"  - {p}")
             _pause()
-            print_menu()
+
+        print_menu()
 
 
 if __name__ == "__main__":

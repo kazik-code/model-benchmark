@@ -1,268 +1,192 @@
-"""LM Studio HTTP + `lms` CLI client and reasoning/stream parser."""
-
-from __future__ import annotations
+"""LM Studio HTTP + `lms` CLI client."""
 
 import json
 import re
 import shutil
 import subprocess
+import threading
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
 
-from models import ModelConfig, RunResult, SandboxTask
+from config import BASE_URL, CTX, MAX_TOKENS, TEMPERATURE, TIMEOUT_S, RunResult, Task
 
-THINK_BLOCK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 
 
-def split_think_tags(text: str) -> tuple[str, str]:
-    """Separate <think>...</think> (including unclosed <think>) from final answer."""
-    thinks: list[str] = []
-
-    def _collect(match: re.Match[str]) -> str:
-        thinks.append(match.group(1).strip())
-        return ""
-
-    cleaned = THINK_BLOCK_RE.sub(_collect, text)
+def split_think_tags(text):
+    thinks = [m.strip() for m in THINK_RE.findall(text) if m.strip()]
+    cleaned = THINK_RE.sub("", text)
     if "<think>" in cleaned:
-        before, after = cleaned.split("<think>", 1)
-        if after.strip():
-            thinks.append(after.strip())
-        cleaned = before
-    return "\n\n".join(t for t in thinks if t), cleaned.strip()
+        cleaned, unclosed = cleaned.split("<think>", 1)
+        if unclosed.strip():
+            thinks.append(unclosed.strip())
+    return "\n\n".join(thinks), cleaned.strip()
 
 
-def _compute_token_counts(
-    usage: dict[str, Any],
-    reasoning_chunks: int,
-    content_chunks: int,
-    raw_reasoning: str,
-    inline_think: str,
-    answer_text: str,
-) -> tuple[int, int]:
-    comp_tokens = int(usage.get("completion_tokens") or 0)
-    details = usage.get("completion_tokens_details") or {}
-    reported_reasoning = details.get("reasoning_tokens")
-
-    if comp_tokens > 0 and reported_reasoning is not None and not inline_think:
-        r_tok = int(reported_reasoning)
-        return r_tok, max(comp_tokens - r_tok, 0)
-
-    think_chars = len(raw_reasoning) + len(inline_think)
-    ans_chars = len(answer_text)
-    total_chars = think_chars + ans_chars
-
-    if comp_tokens > 0:
-        if total_chars > 0:
-            r_tok = round(comp_tokens * (think_chars / total_chars))
-            return r_tok, max(comp_tokens - r_tok, 0)
-        return 0, comp_tokens
-
-    if inline_think:
-        return round(think_chars / 4.0), round(ans_chars / 4.0)
-    return reasoning_chunks, content_chunks
+def _count_tokens(usage, r_chunks, c_chunks, think_text, answer_text):
+    total = int(usage.get("completion_tokens") or 0)
+    if total > 0:
+        chars = len(think_text) + len(answer_text)
+        r_tok = round(total * len(think_text) / chars) if chars else 0
+        return r_tok, max(total - r_tok, 0)
+    if think_text and r_chunks == 0:
+        return round(len(think_text) / 4), round(len(answer_text) / 4)
+    return r_chunks, c_chunks
 
 
 class LMStudioClient:
-    """Thin HTTP + `lms` CLI client for LM Studio."""
-
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url=BASE_URL):
         self.base_url = base_url.rstrip("/")
         self.lms_bin = shutil.which("lms") or str(Path.home() / ".lmstudio/bin/lms")
 
-    def unload_all(self) -> None:
-        subprocess.run(
-            [self.lms_bin, "unload", "--all"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+    def _lms(self, *args, check=True):
+        proc = subprocess.run([self.lms_bin, *args], capture_output=True, text=True)
+        if check and proc.returncode != 0:
+            raise RuntimeError(f"lms {' '.join(args)} failed: {(proc.stderr or proc.stdout).strip()}")
+        return proc.stdout
 
-    def load_model(self, cfg: ModelConfig) -> None:
-        self.unload_all()
-        cmd = [
-            self.lms_bin,
-            "load",
-            cfg.model_id,
-            "--context-length",
-            str(cfg.ctx),
-            "--yes",
-        ]
-        proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
-        if proc.returncode != 0:
-            msg = (proc.stderr or proc.stdout).strip()
-            raise RuntimeError(f"lms load failed ({proc.returncode}): {msg}")
-
-    def warmup(self, cfg: ModelConfig) -> None:
-        payload: dict[str, Any] = {
-            "model": cfg.model_id,
-            "messages": [{"role": "user", "content": "Reply with OK."}],
-            "max_tokens": 16,
-            "temperature": 0.0,
-            "stream": False,
-        }
-        if cfg.extra_body:
-            payload.update(cfg.extra_body)
+    def _post(self, payload, timeout):
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def list_models(self):
+        url = f"{self.base_url.removesuffix('/v1')}/api/v0/models"
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            items = json.loads(resp.read().decode("utf-8")).get("data", [])
+        models = [m for m in items if m.get("type") in {"llm", "vlm"} and m.get("id")]
+        available = [m["id"] for m in models]
+        loaded = {m["id"] for m in models if m.get("state") == "loaded"}
+        return available, loaded
+
+    def unload_all(self):
+        self._lms("unload", "--all", check=False)
+
+    def load_model(self, model_id):
+        self.unload_all()
+        self._lms("load", model_id, "--context-length", str(CTX), "--yes")
+
+    def warmup(self, model_id):
+        payload = {
+            "model": model_id,
+            "messages": [{"role": "user", "content": "Reply with OK."}],
+            "max_tokens": 16,
+            "temperature": 0.0,
+        }
+        with self._post(payload, timeout=60) as resp:
             resp.read()
 
-    def ask(self, cfg: ModelConfig, task: SandboxTask) -> RunResult:
-        max_tokens = task.max_tokens if task.max_tokens is not None else cfg.max_tokens
-        payload: dict[str, Any] = {
-            "model": cfg.model_id,
+    def ask(self, model_id, task: Task, timeout_s=TIMEOUT_S, status_prefix="") -> RunResult:
+        payload = {
+            "model": model_id,
             "messages": [
                 {"role": "system", "content": task.system_prompt},
                 {"role": "user", "content": task.user_prompt},
             ],
-            "temperature": cfg.temperature,
-            "max_tokens": max_tokens,
+            "temperature": TEMPERATURE,
+            "max_tokens": MAX_TOKENS,
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        if cfg.extra_body:
-            payload.update(cfg.extra_body)
+        t0 = time.monotonic()
+        t_first = None
+        r_parts, c_parts = [], []
+        finish_reason, usage, timed_out, error = None, {}, False, ""
+        state = {"stage": "prefill", "t_first": None, "toks": 0}
+        stop_ev = threading.Event()
 
-        req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        def _ticker():
+            while not stop_ev.wait(0.5):
+                elapsed = time.monotonic() - t0
+                if state["t_first"] is None:
+                    msg = f"prefill {elapsed:.0f}s..."
+                else:
+                    ttft = state["t_first"] - t0
+                    speed = state["toks"] / max(time.monotonic() - state["t_first"], 1e-6)
+                    msg = f"TTFT {ttft:.1f}s | {state['stage']} {state['toks']} tok ({speed:.1f} tok/s, {elapsed:.0f}s)"
+                print(f"\r{status_prefix}{msg}\033[K", end="", flush=True)
 
-        t_start = time.monotonic()
-        t_first: float | None = None
-        reasoning_parts: list[str] = []
-        content_parts: list[str] = []
-        reasoning_chunks = 0
-        content_chunks = 0
-        finish_reason: str | None = None
-        usage: dict[str, Any] = {}
-        timed_out = False
+        ticker = threading.Thread(target=_ticker, daemon=True) if status_prefix else None
+        if ticker:
+            print(f"\r{status_prefix}prefill 0s...\033[K", end="", flush=True)
+            ticker.start()
 
+        in_think_tag = False
+        tag_buf = ""
         try:
-            with urllib.request.urlopen(req, timeout=cfg.timeout_s) as resp:
-                for raw_line in resp:
-                    if time.monotonic() - t_start > cfg.timeout_s:
+            with self._post(payload, timeout=timeout_s) as resp:
+                for raw in resp:
+                    if time.monotonic() - t0 > timeout_s:
                         timed_out = True
+                        error = f"Exceeded timeout={timeout_s:.1f}s during stream"
                         break
-
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line or not line.startswith("data:"):
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
                         continue
-                    data_str = line[5:].strip()
-                    if data_str == "[DONE]":
+                    data = line[5:].strip()
+                    if data == "[DONE]":
                         break
-
-                    chunk = json.loads(data_str)
-                    if chunk.get("usage"):
-                        usage = chunk["usage"]
+                    chunk = json.loads(data)
+                    usage = chunk.get("usage") or usage
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue
-                    choice = choices[0]
-                    if choice.get("finish_reason"):
-                        finish_reason = choice["finish_reason"]
-
-                    delta = choice.get("delta") or {}
+                    finish_reason = choices[0].get("finish_reason") or finish_reason
+                    delta = choices[0].get("delta") or {}
                     r_piece = delta.get("reasoning_content") or delta.get("reasoning") or ""
                     c_piece = delta.get("content") or ""
-
                     if r_piece:
-                        if t_first is None:
-                            t_first = time.monotonic()
-                        reasoning_parts.append(r_piece)
-                        reasoning_chunks += 1
+                        t_first = t_first or time.monotonic()
+                        r_parts.append(r_piece)
+                        state["t_first"] = t_first
+                        state["stage"] = "thinking"
+                        state["toks"] += 1
                     if c_piece:
-                        if t_first is None:
-                            t_first = time.monotonic()
-                        content_parts.append(c_piece)
-                        content_chunks += 1
-        except (TimeoutError, urllib.error.URLError) as exc:
-            total_s = time.monotonic() - t_start
-            is_timeout = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
-            status = "timeout" if is_timeout else "error"
-            return RunResult(
-                model=cfg.name,
-                sandbox=task.sandbox,
-                variant=task.variant,
-                ttft_s=(t_first - t_start) if t_first is not None else total_s,
-                total_s=total_s,
-                tok_s=0.0,
-                prompt_tokens_est=task.prompt_tokens_est,
-                think_tokens=0,
-                answer_tokens=0,
-                think_text="".join(reasoning_parts).strip(),
-                answer_text="".join(content_parts).strip(),
-                status=status,
-                error=str(exc),
-            )
-        except Exception as exc:  # noqa: BLE001 - isolate per-task failures so benchmark continues
-            total_s = time.monotonic() - t_start
-            return RunResult(
-                model=cfg.name,
-                sandbox=task.sandbox,
-                variant=task.variant,
-                ttft_s=(t_first - t_start) if t_first is not None else total_s,
-                total_s=total_s,
-                tok_s=0.0,
-                prompt_tokens_est=task.prompt_tokens_est,
-                think_tokens=0,
-                answer_tokens=0,
-                think_text="".join(reasoning_parts).strip(),
-                answer_text="".join(content_parts).strip(),
-                status="error",
-                error=str(exc),
-            )
+                        t_first = t_first or time.monotonic()
+                        c_parts.append(c_piece)
+                        tag_buf = (tag_buf + c_piece)[-16:]
+                        if "<think>" in tag_buf:
+                            in_think_tag = True
+                            tag_buf = tag_buf.split("<think>", 1)[1]
+                        if "</think>" in tag_buf:
+                            in_think_tag = False
+                            tag_buf = tag_buf.split("</think>", 1)[1]
+                        state["t_first"] = t_first
+                        state["stage"] = "thinking" if in_think_tag else "answering"
+                        state["toks"] += 1
+        except Exception as exc:
+            timed_out = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+            error = str(exc)
+        finally:
+            if ticker:
+                stop_ev.set()
+                ticker.join(timeout=1.0)
 
-        total_s = time.monotonic() - t_start
-        ttft_s = (t_first - t_start) if t_first is not None else total_s
-
-        raw_reasoning = "".join(reasoning_parts).strip()
-        raw_content = "".join(content_parts)
-        inline_think, answer_text = split_think_tags(raw_content)
-
-        think_blocks = [t for t in (raw_reasoning, inline_think) if t]
-        think_text = "\n\n".join(think_blocks)
-
-        think_tokens, answer_tokens = _compute_token_counts(
-            usage=usage,
-            reasoning_chunks=reasoning_chunks,
-            content_chunks=content_chunks,
-            raw_reasoning=raw_reasoning,
-            inline_think=inline_think,
-            answer_text=answer_text,
-        )
-        total_out_tokens = think_tokens + answer_tokens
-        gen_s = max(total_s - ttft_s, 1e-6)
-        tok_s = (total_out_tokens / gen_s) if total_out_tokens > 0 else 0.0
-
-        if timed_out:
-            status = "timeout"
-        elif finish_reason in ("stop", "length"):
-            status = finish_reason
-        else:
-            status = finish_reason or "stop"
+        total_s = time.monotonic() - t0
+        ttft_s = (t_first - t0) if t_first else total_s
+        inline_think, answer = split_think_tags("".join(c_parts))
+        think = "\n\n".join(p for p in ("".join(r_parts).strip(), inline_think) if p)
+        think_tok, ans_tok = _count_tokens(usage, len(r_parts), len(c_parts), think, answer)
+        tok_s = (think_tok + ans_tok) / max(total_s - ttft_s, 1e-6) if (think_tok + ans_tok) else 0.0
+        status = "timeout" if timed_out else ("error" if error else (finish_reason or "stop"))
 
         return RunResult(
-            model=cfg.name,
+            model=model_id,
             sandbox=task.sandbox,
             variant=task.variant,
             ttft_s=round(ttft_s, 3),
             total_s=round(total_s, 3),
             tok_s=round(tok_s, 2),
             prompt_tokens_est=task.prompt_tokens_est,
-            think_tokens=think_tokens,
-            answer_tokens=answer_tokens,
-            think_text=think_text,
-            answer_text=answer_text,
+            think_tokens=think_tok,
+            answer_tokens=ans_tok,
+            think_text=think,
+            answer_text=answer,
             status=status,
-            error="" if not timed_out else f"Exceeded timeout_s={cfg.timeout_s}s during stream",
+            error=error,
         )
