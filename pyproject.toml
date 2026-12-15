@@ -1,0 +1,5 @@
+[tool.ruff]
+src = ["source"]
+
+[tool.pyright]
+executionEnvironments = [{ root = "source" }]
