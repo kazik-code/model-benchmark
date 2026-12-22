@@ -1,0 +1,32 @@
+Przedmiot: Mikrokontrolery i systemy wbudowane (kolokwium za 3 dni, budżet: 3–4 h dziennie)
+Rozkład 18 przykładowych pytań z poprzednich lat:
+
+1. Przerwania i NVIC — 5 pytań (28%):
+   - Różnica między preemption priority a subpriority w NVIC.
+   - Dlaczego zmienna współdzielona z ISR musi być `volatile` (i kiedy to nie wystarcza — atomowość)?
+   - Czego nie wolno robić w ISR (blokowanie, `printf`, długie pętle) i jak użyć flagi.
+   - Czyszczenie flagi przerwania (skutek braku clear: natychmiastowe ponowne wejście do ISR).
+   - Opóźnienie wejścia do przerwania (latency, stacking).
+
+2. Timery i PWM — 5 pytań (28%):
+   - Obliczanie częstotliwości `f_PWM = f_TIM / ((PSC+1)*(ARR+1))` i wypełnienia `duty = CCR / (ARR+1)`.
+   - Różnica między trybem input capture a output compare.
+   - Czym jest shadow register / preload (`ARPE`) i dlaczego bez niego bywają glitche.
+   - One-pulse mode vs continuous.
+   - Liczenie wartości `PSC` i `ARR` dla zadanego `f_TIM = 80 MHz` i `f_PWM = 1 kHz`.
+
+3. ADC i próbkowanie — 4 pytania (22%):
+   - Twierdzenie Nyquista i aliasing — jak dobrać `f_s` i filtr antyaliasingowy.
+   - Rozdzielczość 12-bit: wyliczanie `V_LSB = V_REF / 4096` (lub `/ 4095`).
+   - Wpływ impedancji źródła (np. potencjometru) na wymagany czas próbkowania `t_s`.
+   - Kalibracja ADC i rola regulatora napięcia przed pierwszą konwersją.
+
+4. SPI / I2C / UART — 2 pytania (11%):
+   - Porównanie SPI vs I2C (liczba linii, open-drain + pull-up, adresowanie vs CS, full-duplex, prędkość).
+   - Rola bitów ACK/NACK oraz warunków START/STOP w I2C.
+
+5. DMA — 1 pytanie (6%):
+   - Kiedy DMA ma sens (np. ciągły bufor z ADC / SPI) vs zwykłe przerwanie lub polling; tryb circular.
+
+6. Zegary i tryby low-power — 1 pytanie (6%):
+   - Różnica między Sleep a Stop mode (co działa, co wybudza, pobór prądu).

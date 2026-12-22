@@ -1,0 +1,6 @@
+- Odbiorca: dr inż. Jan Kowalski
+- Przedmiot: Laboratorium z Mikrokontrolerów
+- Nadawca: Jakub, 3. rok Elektroniki, grupa L2
+- Sytuacja: nieobecność na czwartkowym Lab 4 z powodu wizyty u lekarza (mam zaświadczenie / zwolnienie lekarskie)
+- Postęp: zadanie z timerami na STM32 zrobiłem już samodzielnie w domu
+- Prośba: czy mogę zaliczyć / zaprezentować Lab 4 z grupą L1 w poniedziałek albo podczas konsultacji we wtorek (10:00–11:30)?

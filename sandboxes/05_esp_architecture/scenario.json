@@ -1,0 +1,11 @@
+{
+  "language": "pl",
+  "category": "esp-architecture",
+  "variants": ["goal", "spec"],
+  "source": "esp_hid_device (NimBLE / ESP32-S3 BLE gamepad)",
+  "context_files": [
+    "project_layout.txt",
+    "main/CMakeLists.txt",
+    "main/esp_hid_device_main.c"
+  ]
+}

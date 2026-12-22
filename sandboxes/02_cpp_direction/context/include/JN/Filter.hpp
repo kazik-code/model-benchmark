@@ -9,7 +9,6 @@
 
 namespace JN {
 
-// Level 1: abstract contract shared by every filter.
 class Filter {
 public:
     virtual ~Filter() = default;
@@ -18,8 +17,6 @@ public:
     [[nodiscard]] virtual std::string name() const = 0;
 };
 
-// Level 2: shared pixel-by-pixel iteration (Template Method).
-// Derived classes only define how a single pixel is transformed.
 class PointFilter : public Filter {
 public:
     [[nodiscard]] ImageBuffer apply(const ImageBuffer& input) const final {
@@ -40,7 +37,6 @@ public:
     }
 
 protected:
-    // Default: filter keeps the channel count (e.g. Brightness, Invert).
     [[nodiscard]] virtual unsigned int outputChannels(unsigned int in_channels) const {
         return in_channels;
     }

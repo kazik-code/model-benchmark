@@ -1,0 +1,17 @@
+=== AKTUALNY ZŁY SZKIC README ===
+Ten projekt nauczył mnie bardzo wiele o nowoczesnym C++ i programowaniu obiektowym! Dzięki niemu zdobyłem cenne doświadczenie w projektowaniu hierarchii klas oraz przetwarzaniu obrazów. To niesamowite narzędzie, które pozwala w łatwy sposób edytować zdjęcia za pomocą różnych filtrów i pokazuje moją pasję do programowania systemowego.
+
+=== SUROWE FAKTY O PROJEKCIE (JEDYNE ŹRÓDŁO PRAWDY) ===
+- Nazwa: `imgproc`
+- Język i standard: C++20, brak zewnętrznych bibliotek (tylko biblioteka standardowa C++).
+- Budowanie: CMake, flagi ostrzeżeń `-Wall -Wextra -Wpedantic`.
+  - `cmake -S . -B build && cmake --build build`
+  - Uruchomienie: `./build/imgproc` (brak argumentów CLI — ścieżki wejściowe/wyjściowe są na stałe w `source/main.cpp`, np. `../images/sample.ppm`).
+- Obsługiwane formaty: wyłącznie PPM (P6, RGB) i PGM (P5, grayscale).
+- Główne klasy i mechanizmy:
+  - `JN::ImageBuffer` — wczytywanie/zapis PPM/PGM i przechowywanie bufora pikseli (`std::vector<uint8_t>`).
+  - `JN::Filter` — klasa abstrakcyjna; interfejs publiczny `apply()`, `name()`, oraz NVI `specify_parameter(double)` (walidacja `NaN`, `std::clamp` do zakresu `[min, max]`, delegacja do `protected` `set_parameter_value`).
+  - `JN::PointFilter` — klasa pośrednia ze wzorcem Template Method (`final apply()` obsługuje alokację i pętlę po pikselach z widokami `std::span<const uint8_t>` / `std::span<uint8_t>`, klasy pochodne implementują tylko `transformPixel` i opcjonalnie `outputChannels`).
+  - Polimorfizm przez referencję bazową `const JN::Filter&`.
+  - Zaimplementowane filtry: `BrightnessFilter`, `GreyScaleFilter`, `InvertFilter`, `ThresholdFilter`, `ContrastFilter`, `SepiaFilter`, `PosterizeFilter`.
+  - Obsługa błędów: wyjątki `std::invalid_argument` i `std::logic_error`, łapane w jednym `catch` w `main()`.

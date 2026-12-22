@@ -1,0 +1,10 @@
+{
+  "language": "pl",
+  "category": "daily-study-plan",
+  "variants": ["goal"],
+  "system_prompt": "Odpowiadaj po polsku, zwięźle i konkretnie. Ułóż wyłącznie przejrzysty, praktyczny plan nauki oparty na dostarczonych danych, bez wstawek kodu i bez zbędnego lania wody.",
+  "source": "kolokwium-plan style everyday task",
+  "context_files": [
+    "exam_input.txt"
+  ]
+}

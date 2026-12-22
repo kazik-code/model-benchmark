@@ -1,0 +1,5 @@
+Target: Nucleo-L412KB (STM32L412KB), bare-metal C with CMSIS headers (`stm32l412xx.h`) only — no HAL, no LL.
+Hardware: Potentiometer connected to `PA0`.
+Clocks: `HCLK = 80 MHz`, `HPRE = 1` (50% duty cycle).
+Helpers available: `void delay_us(uint32_t us);`
+Conversion requirement: Blocking single-ended 12-bit right-aligned software-triggered single conversion on demand. Choose an appropriate sampling time for a potentiometer (high source impedance).

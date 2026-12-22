@@ -1,0 +1,1 @@
+Mam kolokwium z Mikrokontrolerów za **3 dni** i mogę poświęcić **3–4 godziny dziennie** (łącznie ~10–11 h). Na podstawie załączonej listy tematów i przykładowych pytań z poprzednich lat ułóż zwięzły, konkretny plan nauki metodą Pareto: co przerabiać w pierwszej kolejności, jak rozbić to na 3 dni (bloki godzinowe) i na jakie konkretne pułapki egzaminacyjne uważać.

@@ -1,0 +1,1 @@
+Obecny szkic `README.md` nie odpowiada mi stylem — jest pełen frazesów typu „ten projekt nauczył mnie”. Napisz go od nowa po polsku (ze standardowymi angielskimi terminami technicznymi): ma być krótki, techniczny i konkretny — **co program robi, jakich mechanizmów używa, jak go zbudować i uruchomić**. Zero lania wody i zero dopisywania nieistniejących funkcji.
