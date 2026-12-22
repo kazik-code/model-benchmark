@@ -1,0 +1,17 @@
+{
+  "check_only": false,
+  "probe_no_think": false,
+  "run_tag": "no_think",
+  "output_dir": "results/no_thinking",
+  "disable_thinking": true,
+  "no_think_method": "openai_prefill",
+  "models": [
+    "qwen/qwen3.5-9b",
+    "bonsai-27b-mlx"
+  ],
+  "model_sandboxes": {},
+  "variants": ["goal", "spec"],
+  "ctx": 12288,
+  "timeout_s": 420,
+  "seed": 20261223
+}
