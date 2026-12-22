@@ -1,0 +1,1 @@
+Na podstawie poniższych notatek napisz krótkiego, rzeczowego i kulturalnego maila po polsku do prowadzącego (wraz z tematem wiadomości). Bez przesadnej uniżoności i bez zmyślania szczegółów, których nie ma w notatkach.

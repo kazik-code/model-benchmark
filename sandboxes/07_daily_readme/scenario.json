@@ -1,0 +1,10 @@
+{
+  "language": "pl",
+  "category": "daily-readme",
+  "variants": ["goal"],
+  "system_prompt": "Odpowiadaj po polsku (z naturalnymi angielskimi terminami technicznymi). Zwróć wyłącznie gotową treść pliku README.md w formacie Markdown, bez wstępnych komentarzy ani frazesów.",
+  "source": "README style preference (no clichés, concrete technical facts)",
+  "context_files": [
+    "project_facts.txt"
+  ]
+}

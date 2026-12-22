@@ -1,0 +1,11 @@
+{
+  "language": "pl",
+  "category": "cpp-direction",
+  "variants": ["goal", "spec"],
+  "source": "image_processing (trimmed)",
+  "context_files": [
+    "include/JN/Filter.hpp",
+    "include/JN/PointFilters.hpp",
+    "source/main.cpp"
+  ]
+}

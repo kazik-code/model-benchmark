@@ -1,0 +1,43 @@
+STM32L412xx DS12469 Rev 2 + RM0394 Rev 5 (distilled excerpt for ADC1 on PA0)
+
+[Pinout - DS12469 Table 14]
+- PA0 (FT_a): ADC1_IN5 (channel 5). PA1: ADC1_IN6.
+
+[ADC Characteristics - DS12469 Table 75]
+- fADC: 0.14..80 MHz (Range 1). tADCVREG_STUP: 20 us max. tCAL: 116 / fADC.
+
+[RCC_AHB2ENR - offset 0x4C]
+- Bit 13 ADCEN: ADC clock enable. Bit 0 GPIOAEN: IO port A clock enable. (ADC is on AHB2, not APB2.)
+
+[RCC_CCIPR - offset 0x88]
+- Bits 29:28 ADCSEL[1:0]: 00 No clock, 01 PLLSAI1 "R" clock, 11 SYSCLK.
+- Footnote: PLLSAI1 (and ADCSEL[1:0]) NOT available on STM32L41xxx/L42xxx.
+
+[GPIOA_MODER - offset 0x00]
+- Bits 1:0 MODE0[1:0]: 11 Analog mode (reset state).
+- Note: NO GPIOx_ASCR register exists on STM32L41xxx-L46xxx; MODER=11 suffices.
+
+[ADC_CCR - offset 0x308]
+- Bits 17:16 CKMODE[1:0]: 00 async CK_ADCx; 01 HCLK/1 (only if HPRE=1 & 50% duty); 10 HCLK/2; 11 HCLK/4.
+- Bits 21:18 PRESC[3:0]: used only when CKMODE=00. Write only when ADEN=0.
+
+[ADC_CR - offset 0x08, reset 0x2000 0000]
+- Bit 31 ADCAL (start cal, hw clears when done). Bit 30 ADCALDIF (0=single-ended, 1=diff).
+- Bit 29 DEEPPWD (default 1 after reset!). Bit 28 ADVREGEN (1=regulator on).
+- Bit 2 ADSTART (start regular conv). Bit 0 ADEN (enable ADC).
+
+[ADC_ISR - offset 0x00]
+- All flags rc_w1 (cleared by writing 1, NOT by &= ~flag!).
+- Bit 2 EOC (end of conversion; cleared by writing 1 or reading ADC_DR). Bit 0 ADRDY.
+
+[Sequences & Constraints - RM0394 16.4.6, 16.4.8, 16.4.9, 16.4.10]
+- Startup (16.4.6): (1) Clear DEEPPWD=0, (2) Set ADVREGEN=1, (3) Wait tADCVREG_STUP = 20 us.
+- Calibration (16.4.8): Only when ADEN=0. Set ADCALDIF=0, set ADCAL=1, poll ADCAL==0. Wait >= 4 ADC clock cycles before setting ADEN=1.
+- Enable (16.4.9): Clear ADRDY by writing 1, set ADEN=1, poll ADRDY==1.
+- Write constraints (16.4.10): RCC/CKMODE/ADCAL/ADEN only when ADEN=0. ADC_CFGR, ADC_SMPRx, ADC_SQRy regular-conv bits ONLY when ADEN=1 and ADSTART=0.
+
+[Conversion Registers]
+- ADC_CFGR: Bit 13 CONT (0=single), Bits 11:10 EXTEN (00=SW trigger), Bit 5 ALIGN (0=right), Bits 4:3 RES (00=12-bit).
+- ADC_SMPR1: Bits 17:15 SMP5[2:0] (000=2.5 .. 100=47.5 .. 111=640.5 cycles).
+- ADC_SQR1: Bits 10:6 SQ1[4:0] (channel 0..18), Bits 3:0 L[3:0] (0000=1 conversion).
+- ADC_DR: Bits 15:0 RDATA[15:0] (read-only).

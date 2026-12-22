@@ -1,0 +1,9 @@
+Project: /Users/jakub/esp_hid_device (ESP-IDF, NimBLE BLE HID gamepad prototype)
+Current target: ESP32 (prototype); final target: ESP32-S3 (BLE-only, NO Bluetooth Classic).
+Files:
+- CMakeLists.txt
+- sdkconfig (currently NimBLE-enabled, based on sdkconfig.ci.nimble)
+- main/CMakeLists.txt
+- main/esp_hid_device_main.c (single ~350-line file mixing Classic BT + BLE mouse demo)
+- main/esp_hid_gap.c / main/esp_hid_gap.h (official helper — treat as black box)
+- Planned additions: digital buttons (GPIO) + 2 analog sticks (ADC oneshot).

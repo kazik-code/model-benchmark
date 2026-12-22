@@ -1,0 +1,10 @@
+{
+  "language": "pl",
+  "category": "daily-email-lecturer",
+  "variants": ["goal"],
+  "system_prompt": "Odpowiadaj po polsku, kulturalnie i rzeczowo. Zwróć wyłącznie gotową wiadomość e-mail (Temat oraz treść z powitaniem i podpisem) ściśle na podstawie podanych faktów, bez dodawania komentarzy, kodu ani wymyślonych szczegółów.",
+  "source": "everyday academic email task",
+  "context_files": [
+    "notes.txt"
+  ]
+}
