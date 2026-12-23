@@ -1,7 +1,7 @@
 {
   "language": "en",
   "category": "stm32-direction",
-  "variants": ["goal", "spec"],
+  "variants": ["goal"],
   "source": "STM32L412xx DS12469 Rev 2 + RM0394 Rev 5 (distilled)",
   "context_files": [
     "requirements.txt",

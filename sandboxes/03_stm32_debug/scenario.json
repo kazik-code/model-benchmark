@@ -1,7 +1,7 @@
 {
   "language": "pl",
   "category": "stm32-debug",
-  "variants": ["goal", "spec"],
+  "variants": ["goal"],
   "source": "STM32L412xx DS12469 Rev 2 + RM0394 Rev 5 (distilled)",
   "context_files": [
     "adc_init_buggy.c",
