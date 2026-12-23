@@ -5,6 +5,7 @@ import json
 import random
 import shutil
 from dataclasses import asdict
+from pathlib import Path
 
 from config import SANDBOXES_DIR
 
@@ -41,8 +42,12 @@ def save_raw(run_dir, r):
     (out_dir / f"{r.sandbox}__{r.variant}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _write_blind_pack(blind_root, results, seed, sandboxes_dir=SANDBOXES_DIR):
+def generate_blind_pack(blind_root, results, seed, sandboxes_dir=SANDBOXES_DIR, key_path=None):
+    blind_root = Path(blind_root)
+    if blind_root.exists():
+        shutil.rmtree(blind_root)
     blind_root.mkdir(parents=True, exist_ok=True)
+    target_key = Path(key_path) if key_path is not None else blind_root.parent / f"{blind_root.name}_key.json"
     rng = random.Random(seed)
 
     grouped = {}
@@ -61,13 +66,7 @@ def _write_blind_pack(blind_root, results, seed, sandboxes_dir=SANDBOXES_DIR):
 
         for idx, r in enumerate(shuffled):
             label = f"Model_{chr(ord('A') + idx)}"
-            notice_parts = []
-            if r.status != "stop":
-                notice_parts.append(f"STATUS: {r.status.upper()}")
-            if r.diagnostic and r.diagnostic != "ok":
-                notice_parts.append(f"DIAGNOSTIC: {r.diagnostic}")
-            notice = f"> [{' | '.join(notice_parts)}]\n\n" if notice_parts else ""
-            (task_dir / f"{label}.md").write_text(notice + (r.answer_text or "_(empty answer)_") + "\n", encoding="utf-8")
+            (task_dir / f"{label}.md").write_text((r.answer_text or "_(empty answer)_") + "\n", encoding="utf-8")
             d = asdict(r)
             key_map[task_key][label] = {
                 k: d[k]
@@ -82,14 +81,6 @@ def _write_blind_pack(blind_root, results, seed, sandboxes_dir=SANDBOXES_DIR):
         if rubric.is_file():
             shutil.copy2(rubric, task_dir / "RUBRIC.md")
 
-    (blind_root / "key.json").write_text(json.dumps(key_map, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def generate_blind_pack(run_dir, results, seed, sandboxes_dir=SANDBOXES_DIR):
-    _write_blind_pack(run_dir / "blind", results, seed, sandboxes_dir=sandboxes_dir)
-
-
-def generate_combined_blind_pack(results, blind_root, seed, sandboxes_dir=SANDBOXES_DIR):
-    if blind_root.exists():
-        shutil.rmtree(blind_root)
-    _write_blind_pack(blind_root, results, seed, sandboxes_dir=sandboxes_dir)
+    target_key.parent.mkdir(parents=True, exist_ok=True)
+    target_key.write_text(json.dumps(key_map, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return target_key

@@ -1,7 +1,7 @@
 {
   "language": "pl",
   "category": "cpp-direction",
-  "variants": ["goal", "spec"],
+  "variants": ["goal"],
   "source": "image_processing (trimmed)",
   "context_files": [
     "include/JN/Filter.hpp",

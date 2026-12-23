@@ -1,7 +1,7 @@
 {
   "language": "en",
   "category": "cpp-debug",
-  "variants": ["goal", "spec"],
+  "variants": ["goal"],
   "source": "image_processing@e5e464f (trimmed)",
   "context_files": [
     "include/JN/Filter.hpp",

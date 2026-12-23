@@ -1,9 +1,0 @@
-{
-  "language": "en",
-  "category": "cpp-codegen",
-  "source": "image_processing@e5e464f",
-  "context_files": [
-    "include/JN/Filter.hpp",
-    "include/JN/PointFilters.hpp"
-  ]
-}
